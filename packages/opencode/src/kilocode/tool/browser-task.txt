@@ -1,0 +1,5 @@
+Ask the user's browser extension to run its own browser agent on a goal, then return the result to the CLI chat.
+
+Name exactly one enabled, connected `provider`. Never guess a provider or fall back to another one; the tool rejects a provider that is not connected.
+
+A long task returns an accepted job with a `taskId`. Call the tool again with that `taskId` (no new goal) to check progress or collect the result. Continuing a `taskId` reuses the existing browser conversation; do not resend the goal or the CLI transcript.

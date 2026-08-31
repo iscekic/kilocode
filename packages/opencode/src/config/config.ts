@@ -164,10 +164,24 @@ export type Info = ConfigV1.Info & {
   // why a tool call was auto-approved.
   permission_origins?: Record<string, Record<string, "global" | "local">>
   // kilocode_change end
+  // kilocode_change - browser task configuration, declared here (not in
+  // @opencode-ai/core) so the CLI can extend the schema without touching core.
+  browser_tasks?: { enabled?: boolean }
 }
 
-// kilocode_change - value re-export for the call sites that pass Config.Info as a schema
-export const Info = ConfigV1.Info
+// kilocode_change - value re-export for the call sites that pass Config.Info as a
+// schema, extended with the Kilo-only `browser_tasks` key (added here so the
+// core schema stays intact).
+export const Info = Schema.Struct({
+  ...ConfigV1.Info.fields,
+  browser_tasks: Schema.optional(
+    Schema.Struct({
+      enabled: Schema.optional(Schema.Boolean).annotate({
+        description: "Enable the browser_task tool for CLI sessions (default: false)",
+      }),
+    }).annotate({ description: "Browser task configuration for the CLI browser_task tool" }),
+  ).annotate({ description: "Browser task configuration for the CLI browser_task tool" }),
+}).annotate({ identifier: "Config" })
 
 type State = {
   config: Info
@@ -330,7 +344,7 @@ const layer = Layer.effect(
         ),
       )
       const parsed = ConfigParse.jsonc(expanded, source)
-      const data = ConfigParse.schema(ConfigV1.Info, normalizeLoadedConfig(parsed, source), source)
+      const data = ConfigParse.schema(Info, normalizeLoadedConfig(parsed, source), source)
       if (!("path" in options)) return data
 
       yield* Effect.promise(() => resolveLoadedPlugins(data, options.path))
@@ -1005,7 +1019,7 @@ const layer = Layer.effect(
         config,
         read: readConfigFile,
         parse: (input, file) =>
-          ConfigParse.schema(ConfigV1.Info, normalizeLoadedConfig(ConfigParse.jsonc(input, file), file), file),
+          ConfigParse.schema(Info, normalizeLoadedConfig(ConfigParse.jsonc(input, file), file), file),
         patch: (input, patch) => patchJsonc(input, patch),
         writable,
       })
@@ -1053,7 +1067,7 @@ const layer = Layer.effect(
 
             if (!file.endsWith(".jsonc")) {
               const existing = ConfigParse.schema(
-                ConfigV1.Info,
+                Info,
                 normalizeLoadedConfig(ConfigParse.jsonc(before, file), file),
                 file,
               )
@@ -1066,7 +1080,7 @@ const layer = Layer.effect(
 
             const updated = patchJsonc(before, patch)
             const next = ConfigParse.schema(
-              ConfigV1.Info,
+              Info,
               normalizeLoadedConfig(ConfigParse.jsonc(updated, file), file),
               file,
             )
