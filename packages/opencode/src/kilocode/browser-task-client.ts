@@ -36,6 +36,38 @@ export type BrowserTaskClientResult =
   | { ok: true; task: BrowserTask }
   | { ok: false; reason: string }
 
+// Bounds every client fetch so a dead network settles as `{ ok: false, reason:
+// "timeout" }` instead of hanging. Injectable for the timeout test.
+const DEFAULT_FETCH_TIMEOUT_MS = 15_000
+let fetchTimeoutMs = DEFAULT_FETCH_TIMEOUT_MS
+export function setFetchTimeoutMs(value: number) {
+  fetchTimeoutMs = value
+}
+
+class FetchTimeoutError extends Error {
+  override name = "FetchTimeoutError"
+  constructor() {
+    super("browser task request timed out")
+  }
+}
+
+async function fetchWithTimeout(client: Client, input: string, init?: RequestInit): Promise<Response> {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new FetchTimeoutError()
+      controller.abort(error)
+      reject(error)
+    }, fetchTimeoutMs)
+  })
+  try {
+    return await Promise.race([client.fetch(input, { ...init, signal: controller.signal }), timeout])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
 async function kilocodeToken(): Promise<string | undefined> {
   const key = process.env["KILO_API_KEY"]?.trim()
   if (key) return key
@@ -108,7 +140,7 @@ export async function submit(
   }
 
   try {
-    const response = await client.fetch(`${client.url}/api/browser-task`, {
+    const response = await fetchWithTimeout(client, `${client.url}/api/browser-task`, {
       method: "POST",
       body: JSON.stringify(body),
     })
@@ -117,6 +149,7 @@ export async function submit(
     log.info("browser task submitted", { taskId: task.taskId, provider })
     return { ok: true, task }
   } catch (error) {
+    if (error instanceof FetchTimeoutError) return { ok: false, reason: "timeout" }
     const reason = error instanceof Error ? error.message : String(error)
     log.error("browser task submit failed", { error: reason })
     return { ok: false, reason }
@@ -129,11 +162,12 @@ export async function poll(taskId: string): Promise<BrowserTaskClientResult> {
   if (!client) return { ok: false, reason: "not_connected" }
 
   try {
-    const response = await client.fetch(`${client.url}/api/browser-task/${encodeURIComponent(taskId)}`)
+    const response = await fetchWithTimeout(client, `${client.url}/api/browser-task/${encodeURIComponent(taskId)}`)
     if (!response.ok) return { ok: false, reason: await reasonFromResponse(response) }
     const task = (await response.json()) as BrowserTask
     return { ok: true, task }
   } catch (error) {
+    if (error instanceof FetchTimeoutError) return { ok: false, reason: "timeout" }
     const reason = error instanceof Error ? error.message : String(error)
     log.error("browser task poll failed", { taskId, error: reason })
     return { ok: false, reason }

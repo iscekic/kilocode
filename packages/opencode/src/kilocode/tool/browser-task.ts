@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { Tool } from "@/tool/tool"
 import { KiloSessions } from "@/kilo-sessions/kilo-sessions"
 import { Effect, Schema } from "effect"
@@ -72,6 +73,25 @@ function successOutput(task: BrowserTask): { title: string; output: string; meta
   return { title: title(status), output: parts.filter(Boolean).join("\n"), metadata }
 }
 
+// Fixed v5 namespace for browser-task invocation IDs. The bytes are
+// arbitrary; only stability matters, so a repeat submit of the same logical
+// task in the same session hashes to the same invocationId and the server
+// dedupes instead of starting a duplicate run.
+const INVOCATION_NAMESPACE = "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+
+function invocationId(ctx: Tool.Context, goal: string, provider: string): string {
+  const name = [ctx.sessionID, ctx.messageID, ctx.callID ?? "", goal, provider].join("\u0000")
+  const hash = createHash("sha1")
+    .update(Buffer.from(INVOCATION_NAMESPACE.replace(/-/g, ""), "hex"))
+    .update(name)
+    .digest()
+    .subarray(0, 16)
+  hash[6] = (hash[6] & 0x0f) | 0x50
+  hash[8] = (hash[8] & 0x3f) | 0x80
+  const hex = hash.toString("hex")
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
 function failureOutput(provider: string, reason: string): { title: string; output: string; metadata: Meta } {
   if (reason === "browser_profile_not_connected") {
     return {
@@ -94,7 +114,7 @@ export const BrowserTaskTool = Tool.define<typeof Params, Meta, KiloSessions.Ser
     return {
       description: DESCRIPTION,
       parameters: Params,
-      execute: (params) =>
+      execute: (params, ctx) =>
         Effect.gen(function* () {
           if (!browserTasksConfigured()) {
             return { title: "Browser tasks disabled", output: DISABLED_TEXT, metadata: { taskId: undefined, terminalStatus: "stopped" } }
@@ -108,7 +128,7 @@ export const BrowserTaskTool = Tool.define<typeof Params, Meta, KiloSessions.Ser
           const taskId = params.taskId
           const result = taskId
             ? yield* Effect.promise(() => poll(taskId))
-            : yield* Effect.promise(() => submit(params.goal, params.provider, undefined, crypto.randomUUID()))
+            : yield* Effect.promise(() => submit(params.goal, params.provider, undefined, invocationId(ctx, params.goal, params.provider)))
 
           if (!result.ok) return failureOutput(params.provider, result.reason)
           return successOutput(result.task)

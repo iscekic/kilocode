@@ -4,6 +4,7 @@ import { Agent } from "@/agent/agent"
 import { KiloSessions } from "@/kilo-sessions/kilo-sessions"
 import { KiloToolRegistry } from "@/kilocode/tool/registry"
 import { BrowserTaskTool, setBrowserTasksEnabled } from "@/kilocode/tool/browser-task"
+import { setFetchTimeoutMs, submit } from "@/kilocode/browser-task-client"
 import { MessageID, SessionID } from "@/session/schema"
 import * as Truncate from "@/tool/truncate"
 import type { Tool } from "@/tool/tool"
@@ -78,6 +79,11 @@ function installFetch(respond: (req: Req) => Response | Promise<Response>) {
   fetchSpy = spyOn(globalThis, "fetch").mockImplementation(impl as unknown as typeof fetch)
 }
 
+function installHangingFetch() {
+  const impl = () => new Promise<Response>(() => {})
+  fetchSpy = spyOn(globalThis, "fetch").mockImplementation(impl as unknown as typeof fetch)
+}
+
 const status = spyOn(KiloSessions, "remoteStatus")
 
 beforeEach(() => {
@@ -90,6 +96,7 @@ beforeEach(() => {
 afterEach(() => {
   status.mockReset()
   setBrowserTasksEnabled(false)
+  setFetchTimeoutMs(15_000)
   delete process.env["KILO_API_KEY"]
   fetchSpy?.mockRestore()
   fetchSpy = undefined
@@ -245,5 +252,31 @@ describe("browser_task tool", () => {
     expect(result.metadata.terminalStatus).toBe("completed")
     expect(result.output).toContain("inbox opened")
     expect(result.output).toContain("https://inbox.example")
+  })
+
+  test("repeated submits of the same logical task reuse the same invocationId", async () => {
+    installFetch(() => Response.json(taskResponse()))
+
+    const first = await runBrowserTask({ goal: "open the inbox", provider: "chrome" })
+    const second = await runBrowserTask({ goal: "open the inbox", provider: "chrome" })
+
+    expect(first.metadata.taskId).toBe(TASK_ID)
+    expect(second.metadata.taskId).toBe(TASK_ID)
+    expect(requests).toHaveLength(2)
+    const firstInvocationId = (requests[0].body as { invocationId: string }).invocationId
+    const secondInvocationId = (requests[1].body as { invocationId: string }).invocationId
+    expect(firstInvocationId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(secondInvocationId).toBe(firstInvocationId)
+  })
+
+  test("a fetch that never resolves settles as timeout within the bound", async () => {
+    installHangingFetch()
+    setFetchTimeoutMs(20)
+
+    const started = Date.now()
+    const result = await submit("open the inbox", "chrome")
+
+    expect(result).toEqual({ ok: false, reason: "timeout" })
+    expect(Date.now() - started).toBeLessThan(1000)
   })
 })
