@@ -123,6 +123,7 @@ export async function submit(
   provider: string,
   taskId?: string,
   invocationId?: string,
+  sessionId?: string,
 ): Promise<BrowserTaskClientResult> {
   if (taskId) return poll(taskId)
 
@@ -130,13 +131,17 @@ export async function submit(
   if (!client) return { ok: false, reason: "not_connected" }
 
   // The owner is derived only from the authenticated connection on the server.
-  // The provider names the browser profile the task is queued under; there is
-  // no owner argument and no provider fallback.
+  // `provider` is a stable human name (e.g. `chrome`) the extension advertises;
+  // the server resolves it to the connected browser profile. `browserProfileId`
+  // mirrors the provider only for callers that already hold the raw profile id;
+  // there is no owner argument and no provider fallback. `sessionId` names the
+  // owning CLI session so the panel can attribute the task to that session.
   const body = {
     browserProfileId: provider,
     provider,
     goal,
     invocationId: invocationId ?? crypto.randomUUID(),
+    ...(sessionId !== undefined ? { sessionId } : {}),
   }
 
   try {

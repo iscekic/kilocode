@@ -128,7 +128,15 @@ export const BrowserTaskTool = Tool.define<typeof Params, Meta, KiloSessions.Ser
           const taskId = params.taskId
           const result = taskId
             ? yield* Effect.promise(() => poll(taskId))
-            : yield* Effect.promise(() => submit(params.goal, params.provider, undefined, invocationId(ctx, params.goal, params.provider)))
+            : yield* Effect.promise(() =>
+                submit(
+                  params.goal,
+                  params.provider,
+                  undefined,
+                  invocationId(ctx, params.goal, params.provider),
+                  ctx.sessionID,
+                ),
+              )
 
           if (!result.ok) return failureOutput(params.provider, result.reason)
           return successOutput(result.task)

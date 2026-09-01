@@ -231,7 +231,19 @@ describe("browser_task tool", () => {
       browserProfileId: "chrome",
       provider: "chrome",
       goal: "open the inbox",
+      sessionId: "ses_test",
     })
+  })
+
+  test("omits sessionId from the submit body when no session is given", async () => {
+    installFetch(() => Response.json(taskResponse()))
+
+    const result = await submit("open the inbox", "chrome")
+
+    expect(result.ok).toBe(true)
+    expect(requests).toHaveLength(1)
+    expect(requests[0].method).toBe("POST")
+    expect(requests[0].body).not.toHaveProperty("sessionId")
   })
 
   test("a completed task returns summary and terminal status", async () => {
