@@ -102,6 +102,10 @@ test(
       seen.push(url)
       if (url.pathname === "/session") return json([session])
       if (url.pathname === "/session/status" || url.pathname === "/session/viewed") return json({})
+      // The single-session GET must return the session itself; returning the
+      // shared empty-array fallback makes sync.session.sync() splice garbage
+      // into the store and the view renders nothing.
+      if (url.pathname === `/session/${session.id}`) return json(session)
       if (url.pathname.startsWith("/session/")) return json([])
       if (url.pathname === "/config/providers") return json({ providers: [provider], default: {} })
       if (url.pathname === "/provider") return json({ all: [provider], default: {}, connected: [provider] })

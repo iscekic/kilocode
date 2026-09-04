@@ -339,7 +339,8 @@ export const {
         }
         case "session.network.asked": {
           const request = event.properties
-          const requests = store.network[request.sessionID] ?? []
+          if (!store.network[request.sessionID]) setStore("network", request.sessionID, [])
+          const requests = store.network[request.sessionID]
           const match = search(requests, request.id, (item) => item.id)
           if (match.found) setStore("network", request.sessionID, match.index, reconcile(request))
           if (!match.found)
@@ -453,7 +454,8 @@ export const {
         case "interactive_terminal.updated": {
           const info = event.properties.info
           terminalDeleted.delete(info.id)
-          const list = store.interactive_terminal[info.sessionID] ?? []
+          if (!store.interactive_terminal[info.sessionID]) setStore("interactive_terminal", info.sessionID, [])
+          const list = store.interactive_terminal[info.sessionID]
           const match = search(list, info.id, (item) => item.info.id)
           if (match.found) setStore("interactive_terminal", info.sessionID, match.index, "info", reconcile(info))
           if (!match.found)

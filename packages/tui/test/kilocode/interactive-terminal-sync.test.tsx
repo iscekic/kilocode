@@ -120,6 +120,9 @@ test("first interactive_terminal.updated creates the sync store list", async () 
         properties: { sessionID: session.id, terminalID: info.id },
       },
     })
+    // The SDK context batches events that arrive within 16ms of the previous
+    // flush, so the deletion lands on the store one macrotask later.
+    await wait(() => (sync.data.interactive_terminal[session.id] ?? []).length === 0)
     expect(sync.data.interactive_terminal[session.id] ?? []).toHaveLength(0)
   } finally {
     app.renderer.destroy()
