@@ -117,9 +117,13 @@ test(
     process.env.KILO_TUI_CONFIG = path.join(state, "tui.json")
 
     const inner = path.join(project, "ask-name.js")
+    // The tool call completes the moment the process exits, the dialog unmounts
+    // on interactive_terminal.deleted, and the painted output disappears from
+    // the screen within one render frame. Keep the output visible for a grace
+    // period after printing so the poll can observe the round trip on screen.
     await Bun.write(
       inner,
-      `process.stdout.write("Type your name: ")\nprocess.stdin.once("data", (d) => { process.stdout.write("got: " + String(d).trim() + "\\n"); process.exit(0) })\n`,
+      `process.stdout.write("Type your name: ")\nprocess.stdin.once("data", (d) => { process.stdout.write("got: " + String(d).trim() + "\\n"); setTimeout(() => process.exit(0), 1500) })\n`,
     )
     command = `${JSON.stringify(process.execPath)} ${JSON.stringify(inner)}`
     await Bun.write(
